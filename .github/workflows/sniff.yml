@@ -1,0 +1,75 @@
+# SNIF-10 live bypass smoke fixture (toy project). Sniff pinned to merged main dc17217.
+name: Sniff analysis
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  guard:
+    name: Sniff static guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - id: guard
+        uses: FayequeP/sniff@dc172178e896cc5b45f21f9634596a9b70ef952a
+        with:
+          operation: gate-guard
+
+  analysis:
+    name: Sniff analysis
+    needs: guard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      deletion-count: ${{ steps.sniff.outputs.deletion-count }}
+      deletion-findings: ${{ steps.sniff.outputs.deletion-findings }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci
+      - id: sniff
+        uses: FayequeP/sniff@dc172178e896cc5b45f21f9634596a9b70ef952a
+        with:
+          reporting: summary
+          deletions: separate
+
+  deletions:
+    name: Sniff test deletions
+    needs: analysis
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: FayequeP/sniff@dc172178e896cc5b45f21f9634596a9b70ef952a
+        with:
+          operation: deletion-gate
+          analysis-result: ${{ needs.analysis.result }}
+          deletion-count: ${{ needs.analysis.outputs.deletion-count }}
+          deletion-findings: ${{ needs.analysis.outputs.deletion-findings }}
+
+  evidence:
+    name: Sniff deletion evidence
+    needs: analysis
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: FayequeP/sniff@dc172178e896cc5b45f21f9634596a9b70ef952a
+        with:
+          operation: deletion-evidence
+          analysis-result: ${{ needs.analysis.result }}
+          deletion-count: ${{ needs.analysis.outputs.deletion-count }}
+          deletion-findings: ${{ needs.analysis.outputs.deletion-findings }}
